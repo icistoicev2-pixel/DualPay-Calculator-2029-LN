@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="bg">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>DualPay — Калкулатор на ресто</title>
+
+  <!-- Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&family=Montserrat:wght@400;600&display=swap" rel="stylesheet">
+
+  <!-- Tailwind Play CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <meta name="theme-color" content="#E6F4FF" />
+
+  <style>
+    :root{
+      --accent-forest:#1F6E43; /* горско зелено */
+      --light-blue:#E6F4FF;
+      --dark-blue:#0B2A5A;
+      --tile-green:#9EE6B6; /* за логото плочка (светло зелено) */
+      --glass-bg: rgba(255,255,255,0.55);
+      --shadow-deep: 0 12px 40px rgba(11,42,90,0.25), inset 0 -6px 18px rgba(11,42,90,0.04);
+      --rate: 1.95583;
+      --rounded-app: 20px;
+    }
+
+    /* App-like container */
+    .app {
+      background: linear-gradient(180deg, rgba(230,244,255,0.8), rgba(255,255,255,0.65));
+      border-radius: var(--rounded-app);
+      box-shadow: var(--shadow-deep);
+      backdrop-filter: blur(10px) saturate(120%);
+      -webkit-backdrop-filter: blur(10px) saturate(120%);
+      border: 1px solid rgba(255,255,255,0.6);
+      overflow: hidden;
+    }
+
+    /* Floating chessboard background */
+    .board {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      grid-auto-rows: minmax(24px, 1fr);
+      gap: 6px;
+      padding: 18px;
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.95;
+    }
+    .board .cell {
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      color: rgba(10,15,30,0.12);
+      font-weight:700;
+      font-family: "Comfortaa", sans-serif;
+      font-size: clamp(12px, 2.5vw, 22px);
+      will-change: transform, opacity;
+      text-shadow: 0 2px 6px rgba(0,0,0,0.06);
+      filter: drop-shadow(0 2px 6px rgba(0,0,0,0.04));
+    }
+
+    /* Ensure symbols are clearly visible (user requested) */
+    .board .cell strong {
+      color: rgba(10,15,30,0.15);
+      mix-blend-mode: normal;
+      opacity: 0.95;
+    }
+
+    /* Floating animation with subtle X/Y, rotate and scale */
+    @keyframes floatXY {
+      0% { transform: translate3d(0,0,0) rotate(0deg) scale(1); }
+      25% { transform: translate3d(6px,-6px,0) rotate(1.5deg) scale(1.02); }
+      50% { transform: translate3d(0,8px,0) rotate(-1deg) scale(0.99); }
+      75% { transform: translate3d(-5px,-4px,0) rotate(0.5deg) scale(1.01); }
+      100% { transform: translate3d(0,0,0) rotate(0deg) scale(1); }
+    }
+
+    .cell {
+      animation: floatXY 8s ease-in-out infinite;
+      transform-origin: center;
+    }
+
+    /* Slight staggering - we will set style via JS with different delays and durations */
+
+    /* Logo tile */
+    .logo-tile {
+      width:56px;
+      height:56px;
+      min-width:56px;
+      border-radius:12px;
+      background: var(--tile-green);
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      font-family: "Comfortaa", sans-serif;
+      color: #08321B;
+      font-weight:700;
+      box-shadow: 0 8px 20px rgba(31,110,67,0.12);
+    }
+
+    /* Dark-blue input background for 'Сума за плащане' */
+    .price-input {
+      background: linear-gradient(180deg, rgba(7,22,45,0.96), rgba(4,14,32,0.96));
+      color: #fff;
+      border-radius: 12px;
+      padding: 12px;
+    }
+
+    /* Animated appearance of change box */
+    .fade-slide-enter {
+      transform: translateY(8px);
+      opacity: 0;
+      transition: transform .28s ease, opacity .28s ease;
+    }
+    .fade-slide-enter.show {
+      transform: translateY(0);
+      opacity: 1;
+    }
+
+    /* Error box */
+    .error-box {
+      background: linear-gradient(180deg, rgba(255,235,235,0.98), rgba(255,220,220,0.98));
+      color: #7a1313;
+      border-left: 4px solid #e12b2b;
+    }
+
+    /* Segmented control */
+    .segment {
+      display:inline-flex;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.15);
+      padding: 4px;
+      gap:4px;
+    }
+    .segment button {
+      padding: 8px 12px;
+      border-radius: 999px;
+      font-family: "Montserrat", sans-serif;
+      font-weight:600;
+    }
+    .segment .active {
+      background: white;
+      color: var(--accent-forest);
+      box-shadow: 0 6px 18px rgba(10,20,30,0.08);
+    }
+
+    /* Small helper */
+    .muted { color: rgba(10,15,30,0.55); font-family: "Montserrat", sans-serif; }
+
+    /* Make inputs thumb-friendly */
+    input[type="number"]::-webkit-outer-spin-button,
+    input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  </style>
+</head>
+<body class="min-h-screen bg-gradient-to-b from-white to-slate-50 antialiased text-slate-900">
+
+  <main class="min-h-screen flex items-center justify-center p-4">
+    <div class="relative w-full max-w-md app">
+      <!-- Dynamic background layer -->
+      <div id="chessboard" class="board" aria-hidden="true"></div>
+
+      <!-- App content -->
+      <div class="relative z-10 p-4 pb-6 flex flex-col gap-4">
+        <!-- Header -->
+        <header class="flex items-center gap-3">
+          <div class="logo-tile" id="logoTile" aria-hidden="true">€ ⇄ лв</div>
+          <div>
+            <h1 class="text-lg font-bold" style="font-family: 'Comfortaa', sans-serif;">DualPay</h1>
+            <div class="text-xs muted">Калкулатор на ресто</div>
+          </div>
+        </header>
+
+        <!-- Card -->
+        <section class="bg-white bg-opacity-60 rounded-xl p-4 shadow-sm">
+          <!-- Сума за плащане -->
+          <label class="text-sm font-semibold block mb-2" style="font-family: 'Montserrat', sans-serif;">Сума за плащане</label>
+
+          <div class="flex gap-3 items-center">
+            <div class="flex-1 price-input">
+              <div class="flex items-center gap-2">
+                <input id="priceInput" inputmode="decimal" type="number" step="0.01" min="0" placeholder="0.00" class="w-full bg-transparent outline-none text-2xl font-semibold" style="font-family: 'Montserrat', sans-serif; color:white;" />
+                <div class="text-sm muted" id="priceCurrencyLabel" style="color: rgba(255,255,255,0.9);">BGN</div>
+              </div>
+              <div class="flex items-center justify-between mt-2">
+                <div class="text-xs muted" style="color: rgba(255,255,255,0.85);">Въведете сумата</div>
+                <div class="flex items-center gap-2">
+                  <button id="swapPriceCurrency" class="text-xs px-2 py-1 rounded-md bg-white bg-opacity-12 text-white" title="Смени валутата">Смени</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-2">
+              <label class="text-xs muted">Вал.</label>
+              <select id="priceCurrency" class="rounded-md px-2 py-1 text-sm" aria-label="Валута за сумата">
+                <option value="BGN">BGN</option>
+                <option value="EUR">EUR</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Платено в лв / платено в € -->
+          <div class="mt-4 grid grid-cols-2 gap-3">
+            <div>
+              <label class="text-xs font-medium">Платено в лв</label>
+              <input id="paidBgn" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" class="mt-1 w-full rounded-md border px-3 py-2" />
+            </div>
+            <div>
+              <label class="text-xs font-medium">Платено в €</label>
+              <input id="paidEur" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" class="mt-1 w-full rounded-md border px-3 py-2" />
+            </div>
+          </div>
+
+          <!-- Error box -->
+          <div id="errorBox" class="error-box mt-4 p-3 rounded-md hidden">
+            <div class="text-sm font-semibold">Недостатъчна сума</div>
+            <div class="text-xs muted">Моля въведете достатъчно средства, за да покриете плащането.</div>
+          </div>
+
+          <!-- Ресто -->
+          <div id="changeBox" class="mt-4 fade-slide-enter p-3 rounded-md bg-white hidden">
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-xs muted">Ресто</div>
+                <div id="changePrimary" class="text-2xl font-bold" style="font-family: 'Montserrat', sans-serif;">0.00 BGN</div>
+                <div id="changeSecondary" class="text-sm muted mt-1">≈ 0.00 €</div>
+              </div>
+
+              <div>
+                <div class="text-xs muted mb-2">Покажи в</div>
+                <div class="segment" role="tablist" aria-label="Покажи рестото в">
+                  <button id="showBgn" class="active" role="tab" aria-pressed="true">BGN</button>
+                  <button id="showEur" role="tab" aria-pressed="false">EUR</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Helper: totals -->
+          <div class="mt-3 text-sm muted">
+            Общo платено: <span id="totalsText">0.00 BGN / 0.00 €</span>
+          </div>
+        </section>
+
+        <!-- Footer -->
+        <footer class="mt-2 text-sm text-center muted">
+          <div>Курс: 1 EUR = 1.95583 BGN</div>
+          <div class="mt-1">© Христо Стоицев</div>
+        </footer>
+      </div>
+    </div>
+  </main>
+
+  <!-- Canvas for icon (hidden) -->
+  <canvas id="appIconCanvas" width="192" height="192" class="hidden" aria-hidden="true"></canvas>
+
+  <script>
+  (function () {
+    // Constants
+    const RATE = 1.95583; // 1 EUR = 1.95583 BGN
+    const el = {
+      priceInput: document.getElementById('priceInput'),
+      priceCurrency: document.getElementById('priceCurrency'),
+      priceCurrencyLabel: document.getElementById('priceCurrencyLabel'),
+      swapPriceCurrency: document.getElementById('swapPriceCurrency'),
+      paidBgn: document.getElementById('paidBgn'),
+      paidEur: document.getElementById('paidEur'),
+      errorBox: document.getElementById('errorBox'),
+      changeBox: document.getElementById('changeBox'),
+      changePrimary: document.getElementById('changePrimary'),
+      changeSecondary: document.getElementById('changeSecondary'),
+      showBgn: document.getElementById('showBgn'),
+      showEur: document.getElementById('showEur'),
+      totalsText: document.getElementById('totalsText'),
+      chessboard: document.getElementById('chessboard'),
+      logoTile: document.getElementById('logoTile'),
+      appIconCanvas: document.getElementById('appIconCanvas'),
+    };
+
+    // Utility formatters
+    const fmt = {
+      bgn: (v) => Number(v).toLocaleString('bg-BG', {minimumFractionDigits:2, maximumFractionDigits:2}) + ' BGN',
+      eur: (v) => Number(v).toLocaleString('bg-BG', {minimumFractionDigits:2, maximumFractionDigits:2}) + ' €',
+      num: (v) => Number(v).toFixed(2)
+    };
+
+    // Build the chessboard: alternating "€" / "лв" strictly
+    function buildChessboard() {
+      const cols = 8;
+      const rows = 12; // enough to cover card
+      el.chessboard.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+      el.chessboard.innerHTML = '';
+      let toggle = 0;
+      for (let r=0; r<rows; r++) {
+        for (let c=0; c<cols; c++) {
+          const cell = document.createElement('div');
+          cell.className = 'cell';
+          // Strict alternation
+          const symbol = (toggle % 2 === 0) ? '€' : 'лв';
+          const strong = document.createElement('strong');
+          strong.textContent = symbol;
+          cell.appendChild(strong);
+
+          // Randomize animation delay/duration slightly for smoothness
+          const delay = ((r*cols + c) % 7) * 0.3 * Math.random();
+          const duration = 6 + Math.random()*6;
+          cell.style.animationDelay = `${delay}s`;
+          cell.style.animationDuration = `${duration}s`;
+
+          // slightly vary opacity for contrast and visibility
+          const op = 0.06 + (Math.random()*0.12);
+          strong.style.color = `rgba(6,12,24,${op})`;
+
+          el.chessboard.appendChild(cell);
+          toggle++;
+        }
+        if (cols % 2 === 0) { /* for even columns, maintain strict alternation per row */
+          // flip starting toggle each row to preserve chessboard pattern
+          toggle++;
+        }
+      }
+    }
+
+    // Draw canvas icon (rounded tile with text/symbols)
+    function drawAppIcon() {
+      const canvas = el.appIconCanvas;
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width, h = canvas.height;
+      // Background
+      ctx.clearRect(0,0,w,h);
+      ctx.fillStyle = '#1F6E43'; // accent forest
+      roundRect(ctx, 0, 0, w, h, 36);
+      ctx.fill();
+      // Text (Comfortaa-like; fallback to system)
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const symbolText = '€ ⇄ лв';
+      ctx.font = 'bold 36px Comfortaa, system-ui, -apple-system';
+      ctx.fillText(symbolText, w/2, h/2 - 6);
+      // small label
+      ctx.font = '600 18px Montserrat, system-ui';
+      ctx.fillText('DualPay', w/2, h - 36);
+
+      function roundRect(ctx, x, y, width, height, radius) {
+        if (radius === undefined) radius = 5;
+        ctx.beginPath();
+        ctx.moveTo(x + radius, y);
+        ctx.arcTo(x + width, y, x + width, y + height, radius);
+        ctx.arcTo(x + width, y + height, x, y + height, radius);
+        ctx.arcTo(x, y + height, x, y, radius);
+        ctx.arcTo(x, y, x + width, y, radius);
+        ctx.closePath();
+      }
+    }
+
+    // PWA: create manifest and service worker from blobs, and register them
+    async function setupPWA() {
+      // Create icon data URL from canvas
+      drawAppIcon();
+      const canvas = el.appIconCanvas;
+      const dataUrl = canvas.toDataURL('image/png');
+
+      // Build a simple SVG fallback icon (for manifest and others)
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512">
+        <rect rx="64" ry="64" width="100%" height="100%" fill="#1F6E43"/>
+        <text x="50%" y="48%" font-family="Comfortaa, sans-serif" font-size="84" text-anchor="middle" fill="#ffffff">€ ⇄ лв</text>
+        <text x="50%" y="90%" font-family="Montserrat, sans-serif" font-size="36" text-anchor="middle" fill="#ffffff">DualPay</text>
+      </svg>`;
+      const svgBlob = new Blob([svg], {type: 'image/svg+xml' });
+      const svgUrl = URL.createObjectURL(svgBlob);
+
+      // Create manifest JSON referencing the generated icons
+      const manifest = {
+        name: "DualPay — Калкулатор на ресто",
+        short_name: "DualPay",
+        description: "Калкулатор на ресто — бързо и лесно (BGN / EUR)",
+        start_url: ".",
+        display: "standalone",
+        background_color: "#E6F4FF",
+        theme_color: "#1F6E43",
+        icons: [
+          {
+            src: dataUrl,
+            sizes: "192x192",
+            type: "image/png",
+            purpose: "any maskable"
+          },
+          {
+            src: svgUrl,
+            sizes: "512x512",
+            type: "image/svg+xml",
+            purpose: "any maskable"
+          }
+        ]
+      };
+
+      const manifestBlob = new Blob([JSON.stringify(manifest)], {type: 'application/json'});
+      const manifestUrl = URL.createObjectURL(manifestBlob);
+
+      // Inject manifest link
+      let link = document.querySelector('link[rel="manifest"]');
+      if (!link) {
+        link = document.createElement('link');
+        link.rel = 'manifest';
+        document.head.appendChild(link);
+      }
+      link.href = manifestUrl;
+
+      // Also add apple-touch-icon
+      let apple = document.querySelector('link[rel="apple-touch-icon"]');
+      if (!apple) {
+        apple = document.createElement('link');
+        apple.rel = 'apple-touch-icon';
+        document.head.appendChild(apple);
+      }
+      apple.href = dataUrl;
+
+      // Create service worker blob
+      const swCode = `
+        const CACHE_NAME = 'dualpay-cache-v1';
+        const STATIC_ASSETS = ['.'];
+        self.addEventListener('install', (e) => {
+          self.skipWaiting();
+          e.waitUntil(
+            caches.open(CACHE_NAME).then(cache => cache.addAll(STATIC_ASSETS))
+          );
+        });
+        self.addEventListener('activate', (e) => {
+          e.waitUntil(self.clients.claim());
+        });
+        self.addEventListener('fetch', (e) => {
+          // Try network first, fallback to cache
+          e.respondWith(
+            fetch(e.request).catch(() => caches.match(e.request)).then(response => response || fetch(e.request))
+          );
+        });
+      `;
+      const swBlob = new Blob([swCode], {type: 'application/javascript'});
+      const swUrl = URL.createObjectURL(swBlob);
+
+      // Register service worker
+      if ('serviceWorker' in navigator) {
+        try {
+          const reg = await navigator.serviceWorker.register(swUrl, {scope: './'});
+          // console.log('SW registered', reg);
+        } catch (err) {
+          // console.warn('SW registration failed', err);
+        }
+      }
+    }
+
+    // Application logic: calculations and UI updates
+    function installEventHandlers() {
+      function getPriceValues() {
+        const price = parseFloat(el.priceInput.value || 0);
+        const priceCur = el.priceCurrency.value; // 'BGN' or 'EUR'
+        // Return price in both currencies
+        if (priceCur === 'BGN') {
+          return {bgn: price, eur: price / RATE};
+        } else {
+          return {eur: price, bgn: price * RATE};
+        }
+      }
+
+      function getPaidValues() {
+        const bgn = parseFloat(el.paidBgn.value || 0);
+        const eur = parseFloat(el.paidEur.value || 0);
+        return {bgn, eur};
+      }
+
+      function updateTotalsAndChange() {
+        const price = getPriceValues();
+        const paid = getPaidValues();
+        // Totals in both
+        const totalBgn = paid.bgn + (paid.eur * RATE);
+        const totalEur = paid.eur + (paid.bgn / RATE);
+        el.totalsText.textContent = `${fmt.bgn(totalBgn)} / ${fmt.eur(totalEur)}`;
+
+        // Compare totals
+        const enough = (totalBgn + 1e-9) >= price.bgn;
+        if (!enough) {
+          // Show error
+          el.errorBox.classList.remove('hidden');
+          hideChange();
+          return;
+        } else {
+          el.errorBox.classList.add('hidden');
+          // Compute change: we will show change in the selected display currency
+          const showIn = el.showBgn.classList.contains('active') ? 'BGN' : 'EUR';
+          let changeBgn = totalBgn - price.bgn;
+          let changeEur = changeBgn / RATE;
+          if (showIn === 'BGN') {
+            showChange(changeBgn, changeEur);
+          } else {
+            showChange(changeEur, changeBgn, true);
+          }
+        }
+      }
+
+      function showChange(primary, secondary, swapped=false) {
+        // primary: number in chosen currency, secondary: equivalent in other
+        if (el.changeBox.classList.contains('hidden')) {
+          el.changeBox.classList.remove('hidden');
+          // trigger animation
+          requestAnimationFrame(() => {
+            el.changeBox.classList.add('show');
+          });
+        }
+        // Format
+        if (!swapped) {
+          // primary BGN by default
+          const primaryStr = (el.showBgn.classList.contains('active')) ? fmt.bgn(primary) : fmt.eur(primary);
+          const secondaryStr = (el.showBgn.classList.contains('active')) ? fmt.eur(secondary) : fmt.bgn(secondary);
+          el.changePrimary.textContent = primaryStr;
+          el.changeSecondary.textContent = `≈ ${secondaryStr.replace(/( BGN| €)$/, '')}${(el.showBgn.classList.contains('active')) ? ' €' : ' BGN'}`;
+        } else {
+          // swapped passed true when we intentionally reversed args
+          const primaryStr = (el.showEur.classList.contains('active')) ? fmt.eur(primary) : fmt.bgn(primary);
+          const secondaryStr = (el.showEur.classList.contains('active')) ? fmt.bgn(secondary) : fmt.eur(secondary);
+          el.changePrimary.textContent = primaryStr;
+          el.changeSecondary.textContent = `≈ ${secondaryStr.replace(/( BGN| €)$/, '')}${(el.showEur.classList.contains('active')) ? ' BGN' : ' €'}`;
+        }
+      }
+
+      function hideChange() {
+        if (!el.changeBox.classList.contains('hidden')) {
+          el.changeBox.classList.add('hidden');
+          el.changeBox.classList.remove('show');
+        }
+      }
+
+      // Event listeners
+      el.priceInput.addEventListener('input', updateTotalsAndChange);
+      el.priceCurrency.addEventListener('change', () => {
+        el.priceCurrencyLabel.textContent = el.priceCurrency.value;
+        updateTotalsAndChange();
+      });
+
+      el.swapPriceCurrency.addEventListener('click', () => {
+        // Swap the currency of the price but keep numeric value converted
+        const cur = el.priceCurrency.value;
+        const val = parseFloat(el.priceInput.value || 0);
+        if (cur === 'BGN') {
+          // convert to EUR
+          const eur = val / RATE;
+          el.priceInput.value = Number(eur.toFixed(2));
+          el.priceCurrency.value = 'EUR';
+        } else {
+          const bgn = val * RATE;
+          el.priceInput.value = Number(bgn.toFixed(2));
+          el.priceCurrency.value = 'BGN';
+        }
+        el.priceCurrencyLabel.textContent = el.priceCurrency.value;
+        updateTotalsAndChange();
+      });
+
+      el.paidBgn.addEventListener('input', updateTotalsAndChange);
+      el.paidEur.addEventListener('input', updateTotalsAndChange);
+
+      // Segmented controls
+      function setActiveSegment(active) {
+        if (active === 'BGN') {
+          el.showBgn.classList.add('active'); el.showBgn.setAttribute('aria-pressed','true');
+          el.showEur.classList.remove('active'); el.showEur.setAttribute('aria-pressed','false');
+        } else {
+          el.showEur.classList.add('active'); el.showEur.setAttribute('aria-pressed','true');
+          el.showBgn.classList.remove('active'); el.showBgn.setAttribute('aria-pressed','false');
+        }
+        updateTotalsAndChange();
+      }
+
+      el.showBgn.addEventListener('click', () => setActiveSegment('BGN'));
+      el.showEur.addEventListener('click', () => setActiveSegment('EUR'));
+
+      // Initialize
+      el.priceCurrencyLabel.textContent = el.priceCurrency.value;
+      setActiveSegment('BGN');
+      updateTotalsAndChange();
+    }
+
+    // Setup mobile one-handed UX (place inputs lower on screen on small devices)
+    function optimizeForOneHand() {
+      const appCard = document.querySelector('.app');
+      // If small screen, increase padding bottom to make controls reachable with thumb
+      if (window.innerWidth <= 420) {
+        appCard.style.paddingBottom = '22px';
+      }
+    }
+
+    // Kickoff
+    buildChessboard();
+    drawAppIcon();
+    installEventHandlers();
+    optimizeForOneHand();
+    setupPWA();
+
+    // Make logo tile use Comfortaa font and center symbols (already by CSS)
+    // Accessibility: ensure simple tab order
+    // End of IIFE
+  })();
+  </script>
+</body>
+</html>
